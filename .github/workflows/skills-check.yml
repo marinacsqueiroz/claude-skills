@@ -1,0 +1,20 @@
+name: skills-check
+
+# Validates the skills with the scripts of the PR. This is a quality check, not the security
+# boundary: who may change what is decided by skills-guard, which runs from the base branch.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate skills
+        shell: pwsh
+        run: ./scripts/validate-skill.ps1

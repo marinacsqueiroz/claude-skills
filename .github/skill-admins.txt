@@ -1,0 +1,3 @@
+# GitHub usernames of the repo admins, one per line. The skill guard reads this file from main.
+# Admins may change anything. Everyone else may only add new skills and change their own.
+marinalucchesi-toys

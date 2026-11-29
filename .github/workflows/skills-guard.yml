@@ -1,0 +1,65 @@
+name: skills-guard
+
+# pull_request_target runs this workflow file as it exists on the BASE branch, so a pull
+# request cannot change its own guard. The job never checks out or runs code from the PR:
+# it reads the list of changed files through the API and treats the PR's SKILL.md as data.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    outputs:
+      automerge: ${{ steps.guard.outputs.automerge }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Check that the PR only touches what the author owns
+        id: guard
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./scripts/guard-pr.ps1 -Author $env:AUTHOR -Repo $env:REPO -Pr ([int]$env:PR) -Head $env:HEAD_SHA
+
+  automerge:
+    name: automerge
+    needs: guard
+    if: needs.guard.outputs.automerge == 'true' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    # Turning on auto-merge and merging need contents: write. The guard job above stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Turn on auto-merge (merges when the required checks pass)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Use a merge method the repository allows (admins can switch them off): squash, then rebase, then merge commit.
+          read -r SQUASH REBASE MERGE < <(gh api "repos/$REPO" --jq '[.allow_squash_merge, .allow_rebase_merge, .allow_merge_commit] | @tsv')
+          if   [ "$SQUASH" = "true" ]; then METHOD=--squash
+          elif [ "$REBASE" = "true" ]; then METHOD=--rebase
+          elif [ "$MERGE"  = "true" ]; then METHOD=--merge
+          else echo "::error::The repository allows no merge method."; exit 1
+          fi
+          echo "Merge method: $METHOD"
+
+          # --auto waits for the required checks; if the PR is already clean, merge right away.
+          # The ruleset still requires 'guard' and 'check', so the direct merge cannot skip them.
+          gh pr merge "$PR" --repo "$REPO" --auto "$METHOD" --delete-branch \
+            || gh pr merge "$PR" --repo "$REPO" "$METHOD" --delete-branch \
+            || { echo "::error::Could not merge or turn on auto-merge. Check that 'Allow auto-merge' is on in the repo settings, that the ruleset requires 'guard' and 'check', and that the PR has no conflicts."; exit 1; }

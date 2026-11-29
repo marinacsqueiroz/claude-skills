@@ -1,14 +1,96 @@
-# claude-skills
+<div align="center">
+
+# 🧩 claude-skills
+
+**A self-governing workspace for building, versioning and shipping Claude skills as a team.**
+
+Anyone can create a skill. Nobody can change what isn't theirs. Everything else is automated.
+
+[![Claude Skills](https://img.shields.io/badge/Claude-Skills-D97757?logo=anthropic&logoColor=white)](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview)
+[![GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows)
+[![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)](scripts)
+[![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)](scripts/build.py)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 🇩🇪 [Deutsche Version](README.de.md)
 
-A repository for building, versioning and sharing Claude skills, with an owner for every skill and a GitHub guard that keeps people from changing what is not theirs.
+</div>
 
-A skill is a folder with a `SKILL.md` file (and optionally scripts, templates and references). In Claude chat it is activated automatically when a request matches the `description` in the `SKILL.md`. No command is needed.
+---
 
-## Point it at your repository
+## The problem
 
-The skills and scripts never name the repository directly. They read it from **`skills-repo.json`** at the repo root:
+[Claude skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) are folders of instructions, scripts and templates that Claude loads when a request matches them. They are easy to write, and that is the problem: once a team starts using them, skills end up living on individual laptops, copied between chats, edited by whoever touched them last, with no owner, no version and no review. One bad edit to a skill that writes SQL or a report is enough to produce wrong numbers that people act on.
+
+## The solution
+
+This repository turns skills into **owned, validated, versioned artifacts**, with almost no process overhead:
+
+- 🧑‍💻 **One owner per skill**, declared in the skill itself and enforced by CI.
+- 🛡️ **A tamper-proof PR guard**: you can add new skills freely and change your own, but a PR that touches someone else's skill is blocked.
+- ⚡ **Zero-wait merges**: a PR that stays inside your own skill and passes the checks is merged automatically. No reviewer needed.
+- 🤖 **Meta-skills that do the work**: Claude itself creates, edits and imports skills for you, from idea to merged PR.
+- 📦 **One-click install**: every build produces a `.zip` and a `.skill` file that installs straight from the Claude chat.
+- 🔁 **Portable by design**: the repository address is a single config value, so the whole framework moves to another repo by changing one file.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["💬 'Make me a skill'"] --> B["skill-builder<br/>(Claude)"]
+    B --> C["skills/my-skill/<br/>+ validate + build"]
+    C --> D["Pull request"]
+    D --> G{"guard<br/>(runs from main)"}
+    D --> K{"check<br/>(validate-skill)"}
+    G -- "only own skills" --> M["✅ auto-merge"]
+    K -- "valid" --> M
+    G -- "touches someone<br/>else's skill" --> X["⛔ blocked"]
+    M --> Z["📦 .skill → Save skill<br/>in Claude"]
+```
+
+| Step | What happens |
+|---|---|
+| **Create** | You ask Claude for a skill. `skill-builder` asks a few questions, writes the `SKILL.md` and makes you its owner. |
+| **Validate** | `validate-skill` checks the frontmatter, the name, the description (the part that decides when the skill triggers), the owner, the version, broken links and possible secrets. |
+| **Guard** | `guard` reads who opened the PR and which files it touches, and compares that with the owners on `main`. |
+| **Merge** | If the PR only touches the author's own skills and both checks pass, GitHub merges it. Anything else waits for an admin. |
+| **Install** | The build produces `dist/<skill>.skill`. Sent in a Claude chat, its card shows a **Save skill** button. |
+
+## The meta-skills
+
+Three skills ship with the repo. They are skills about skills: install them and Claude runs the whole workflow for you, including git, the PR and waiting for the merge.
+
+| Skill | Use it when you say... | What it does |
+|---|---|---|
+| [`skill-builder`](skills/skill-builder/SKILL.md) | *"make me a skill that..."*, *"build the zip"*, *"my skill doesn't trigger"* | Takes an idea to a merged skill: intent, name, owner, `SKILL.md`, tests with realistic prompts, zip, install, PR. Ships with [best practices](skills/skill-builder/references/best-practices.md) and a [template](skills/skill-builder/references/skill-template.md). |
+| [`skill-editor`](skills/skill-editor/SKILL.md) | *"update skill X"*, *"fix the description of X"*, *"hand the skill over to..."* | Changes an existing skill only after confirming you own it, bumps the version by semver, tests the behavior and opens the PR. |
+| [`skill-importer`](skills/skill-importer/SKILL.md) | *"save my skill to GitHub"*, *"this skill isn't in the repo"* | Finds a skill installed only on your machine, refuses vendor skills, scans for secrets, fixes what validation needs and opens the PR. |
+
+Each one works in a local terminal, in Claude Desktop and in a cloud session, and says which route it is taking. When something fails, it reports the exact error and says "this is NOT on GitHub yet" instead of pretending.
+
+## Quick start
+
+```bash
+git clone https://github.com/marinacsqueiroz/claude-skills.git
+cd claude-skills
+python scripts/build.py          # builds every skill into dist/
+```
+
+Then, in Claude: **Settings → Capabilities → Skills → Upload skill** and pick a zip from `dist/` (or click **Save skill** on a `.skill` file in the chat). Ask *"make me a skill that..."* and `skill-builder` takes it from there.
+
+Prefer the command line?
+
+```powershell
+.\scripts\new-skill.ps1 -Name my-skill -Owner "First Last"   # scaffold, you are the owner
+.\scripts\validate-skill.ps1 my-skill                        # check it
+.\scripts\build.ps1 my-skill                                 # zip it
+.\scripts\list-skills.ps1                                    # every skill with owner and version
+.\scripts\check-owner.ps1 -Skill my-skill                    # may I change this?
+```
+
+## Point it at your own repository
+
+The skills never hard-code where they live. The repository is defined once, in [`skills-repo.json`](skills-repo.json):
 
 ```json
 {
@@ -17,9 +99,7 @@ The skills and scripts never name the repository directly. They read it from **`
 }
 ```
 
-To use this framework in another repository (a fork, your company's repo), change these two values and rebuild the zips. Nothing else needs to change.
-
-In skill files the repository is written as a placeholder, which the build replaces when it makes the zip:
+Skill files use placeholders, and the build fills them in when it makes the zip:
 
 | Placeholder | Becomes |
 |---|---|
@@ -27,116 +107,79 @@ In skill files the repository is written as a placeholder, which the build repla
 | `{{REPO_SLUG}}` | `<owner>/<repo>` |
 | `{{REPO_NAME}}` | `<repo>` |
 
-Write `{{!REPO_URL}}` (with `!`) where the text should show the placeholder itself instead of its value, for example in a rule that explains the placeholders. `validate-skill.ps1` warns if a skill writes the repo URL by hand.
-
-## Skills
-
-Skills live in [`skills/`](skills). List them with their owner and version:
-
-```powershell
-.\scripts\list-skills.ps1
-```
-
-| Skill | What it does |
-|---|---|
-| `skill-builder` | Guides you from an idea to a new skill: name, owner, `SKILL.md`, validation, zip, install, PR. |
-| `skill-editor` | Changes an existing skill, but only after checking that you are its owner. Validates, bumps the version, rebuilds and opens the PR. |
-| `skill-importer` | Copies a skill that is installed only in your Claude into the repo, cleans it up so it passes validation, checks for secrets and opens the PR. |
-
-Each skill documents its own trigger, prerequisites and output in its `SKILL.md`. The list is generated from the `SKILL.md` files on purpose: anyone can add a skill without editing a shared file.
-
-**Owner** is one person, never a team. The owner is set in `metadata.owner` (name) and `metadata.owner_github` (GitHub username) in the `SKILL.md`. The owner keeps the skill working when data or tools change and answers questions.
+To run the framework in a fork or a company repo, change those two values and rebuild. `{{!REPO_URL}}` (with `!`) renders as the literal placeholder, for text that explains them, and the validator warns if anyone writes the URL by hand.
 
 ## Who may change what
 
-**Everyone can create skills. Nobody changes what is not theirs.**
+> **Everyone can create skills. Nobody changes what is not theirs.**
 
 | You want to... | Result |
 |---|---|
-| Add a **new skill** (`skills/<new-name>/`) | Allowed for anyone. You become its owner, and the PR is merged automatically once the checks pass. |
-| Change a skill you **own** | Allowed. Merged automatically once the checks pass. |
-| Change a skill **owned by someone else**, or a skill with no owner | Blocked. Ask the owner, or create a separate skill with a new name. |
-| Change scripts, workflows, docs or settings (anything outside `skills/<name>/`) | Admins only, listed in `.github/skill-admins.txt`. |
+| Add a **new skill** | ✅ Allowed for anyone. You must declare yourself as owner. Auto-merged when the checks pass. |
+| Change a skill you **own** | ✅ Allowed. Auto-merged when the checks pass. |
+| Change a skill **owned by someone else**, or with no owner | ⛔ Blocked. Ask the owner, or create your own variation under a new name. |
+| Change scripts, workflows or docs | 🔐 Admins only, listed in [`.github/skill-admins.txt`](.github/skill-admins.txt). |
 
-How it works:
+### Security design
 
-- The owner is `metadata.owner_github` in the `SKILL.md`. A new skill must declare its creator as owner, so nobody can create a skill in someone else's name.
-- `.github/workflows/skills-guard.yml` runs `scripts/guard-pr.ps1` on every PR. It uses `pull_request_target`, so it runs the version on `main`: a PR cannot edit its own guard. It reads the list of changed files through the GitHub API and never runs code from the PR.
-- `.github/workflows/skills-check.yml` validates the skills (`scripts/validate-skill.ps1`).
-- A PR that touches only `skills/` and passes `guard` and `check` is merged automatically (GitHub auto-merge). Other PRs wait for an admin.
-- `scripts/check-owner.ps1 -Skill <name>` shows who owns a skill and whether that is you. It reads the owner from `main`.
-- Changing a skill's owner counts as changing the skill: only the current owner (or an admin) can do it.
-- Merged is not installed: a skill reaches Claude only when someone uploads its zip (see "Install").
+The guard is the trust boundary, so it is built so that a PR cannot argue its way past it:
 
-**One-time GitHub setup (repo admin).** Without it the guard only reports and does not block.
+- **It runs from `main`, not from the PR.** [`skills-guard.yml`](.github/workflows/skills-guard.yml) uses `pull_request_target` and checks out the base commit, so a PR that edits the guard changes nothing until it is merged.
+- **It never executes PR code.** It lists the changed files through the GitHub API and reads the PR's `SKILL.md` as plain data.
+- **Ownership is read from `main`.** Editing `owner_github` in a branch does not make you the owner. Handing over a skill counts as changing it, so only the current owner can do it.
+- **New skills must be owned by their author**, so nobody can create a skill in someone else's name.
+- **Least privilege.** The guard job is read-only. Only the separate auto-merge job gets write access, and the ruleset still requires `guard` and `check`.
+- **Secret scanning** on import and validation catches JWTs, `sk-` keys, service-role tokens and private keys before they reach git.
 
-1. Settings → General → Pull Requests → tick **Allow auto-merge**.
-2. Merge the PR that adds the two workflows first (or push them to `main`). The checks `guard` and `check` only appear in the ruleset's list after they have run once.
-3. Settings → Rules → Rulesets → New branch ruleset:
-   - Name `main protection`, Enforcement **Active**, Target branches **Include default branch**.
-   - Bypass list: add yourself (or the Repository admin role), mode **For pull requests only**.
-   - Rules: tick **Restrict deletions**, **Block force pushes**, **Require a pull request before merging** (required approvals `0`, leave **Require review from Code Owners** unticked), and **Require status checks to pass** with `guard` and `check`.
-4. Put the GitHub usernames of the admins in `.github/skill-admins.txt`.
-
-## Create a new skill
-
-The easiest way is to ask the `skill-builder` skill in Claude. It guides you from the idea to an installed zip and opens the PR for you. From the command line:
-
-```powershell
-.\scripts\new-skill.ps1 -Name my-skill -Owner "First Last" -OwnerGithub github-username
-.\scripts\validate-skill.ps1 my-skill
-.\scripts\build.ps1 my-skill
-```
-
-Then open a PR that contains only `skills/my-skill/`. If the checks pass, it is merged automatically.
-
-To bring in a skill that only exists in your Claude installation, ask the `skill-importer` skill or run `.\scripts\import-skill.ps1 -List`.
-
-## Install (Claude chat)
-
-1. Build the skill's zip (see below) or download it from Releases.
-2. Go to **Claude → Settings → Capabilities → Skills → Upload skill** and upload the `.zip`. If your chat sends a `.skill` file, you can instead click **Save skill** on its file card.
-3. If an older version is installed, remove it first, otherwise you test the old version.
-4. In the chat, ask for something that matches the skill's `description`.
-
-Always install the zip from `dist/`, never the raw `skills/<name>` folder: only the zip has the placeholders replaced.
-
-## Change a skill
-
-```powershell
-git clone https://github.com/marinacsqueiroz/claude-skills.git
-cd claude-skills
-git checkout -b skill/my-change
-```
-
-1. Check who owns it: `.\scripts\check-owner.ps1 -Skill <name>`. If it is not you, stop: ask the owner or create a separate skill.
-2. Edit the files in `skills/<name>/`. `SKILL.md` changes behavior; `scripts/`, `templates/` and `schema/` change code and layout.
-3. Raise `metadata.version` in the `SKILL.md` frontmatter.
-4. Build the zip: `.\scripts\build.ps1 <name>`, or `python scripts/build.py <name>` on any system (no PowerShell needed). The file lands in `dist/<name>.zip`. Without an argument it builds every skill.
-5. Reinstall the zip in Claude and test.
-6. Open a PR. For your own skill it is merged automatically once the checks pass. Then publish the new zip in Releases.
-
-## Structure
+## Repository layout
 
 ```
 claude-skills/
-├── skills-repo.json           owner and repo the skills point to
+├── skills-repo.json              ← the one place the repo address lives
 ├── skills/
-│   ├── skill-builder/
-│   ├── skill-editor/
-│   ├── skill-importer/
-│   └── <one folder per skill>
-├── scripts/                   build (.ps1/.py), validate, new, import, list, check-owner, guard-pr, repo-config
-├── .github/                   workflows (guard, check) and skill-admins.txt
-└── dist/                      generated, not in git
+│   ├── skill-builder/            create a skill (+ best practices, template)
+│   ├── skill-editor/             change a skill you own
+│   └── skill-importer/           bring an installed skill into the repo
+├── scripts/
+│   ├── build.py / build.ps1      zip + .skill, fills in the placeholders
+│   ├── validate-skill.ps1        frontmatter, owner, version, links, secrets
+│   ├── new-skill.ps1             scaffold with you as owner
+│   ├── import-skill.ps1          find installed skills (Windows, macOS, Claude Code)
+│   ├── check-owner.ps1           "may I change this?" (exit 0 / 3 / 4)
+│   ├── guard-pr.ps1              the PR guard used by CI
+│   ├── list-skills.ps1           table of skills, owners and versions
+│   └── repo-config.ps1           shared config reader
+└── .github/
+    ├── workflows/skills-guard.yml
+    ├── workflows/skills-check.yml
+    └── skill-admins.txt
 ```
+
+## Setting up the guard (one time)
+
+Without these settings the guard reports but does not block.
+
+1. **Settings → General → Pull Requests** → tick **Allow auto-merge**.
+2. Open one PR so `guard` and `check` run once. They only appear in the ruleset list after that.
+3. **Settings → Rules → Rulesets → New branch ruleset**:
+   - Name `main protection`, Enforcement **Active**, Target **Include default branch**.
+   - Bypass list: yourself (or the Repository admin role), mode **For pull requests only**.
+   - Rules: **Restrict deletions**, **Block force pushes**, **Require a pull request before merging** (0 approvals, no Code Owners review), **Require status checks to pass** with `guard` and `check`.
+4. List the admins' GitHub usernames in `.github/skill-admins.txt`.
 
 ## Conventions
 
-- **Languages:** English and German only. Skill logic, scripts, commit messages and PRs are in English. German appears in trigger phrases in the `description`, in output templates for German deliverables (for example `references/de.md`) and in `README.de.md`. Keep `README.md` and `README.de.md` in sync.
-- Skill names are `kebab-case`, and the folder name equals the frontmatter `name`.
-- Every `SKILL.md` has `name` and `description` at the top, and `version`, `owner` and `owner_github` inside `metadata:`. Other top-level fields may be rejected on upload. The `description` decides when the skill triggers, so write it carefully.
-- Never write the repo URL by hand in a skill: use the placeholders above.
-- `scripts/validate-skill.ps1` checks all of this, and `build.ps1` runs it before building a zip.
-- Never commit `.zip` or `.skill` files. They are generated by `build.ps1` / `build.py`.
-- Python scripts use Python 3 with no dependencies beyond `jsonschema`.
+- **Languages:** English for logic, scripts, commits and PRs. German only in trigger phrases, German output templates and `README.de.md`. The two READMEs stay in sync.
+- **Names** are `kebab-case`, and the folder name equals the frontmatter `name`.
+- **Frontmatter:** `name` and `description` at the top, `version`, `owner` and `owner_github` under `metadata:`.
+- **Versions** follow semver: patch for wording, minor for new behavior, major for a changed output format.
+- **Never commit** `.zip` or `.skill` files. `dist/` is generated.
+- **Python** scripts use the standard library only.
+
+---
+
+<div align="center">
+
+Built by [Marina Lucchesi](https://github.com/marinacsqueiroz) · Skills are run by [Claude](https://claude.ai)
+
+</div>

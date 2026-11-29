@@ -10,6 +10,7 @@ Anyone can create a skill. Nobody can change what isn't theirs. Everything else 
 [![GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows)
 [![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)](scripts)
 [![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)](scripts/build.py)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 🇩🇪 [Deutsche Version](README.de.md)
 
